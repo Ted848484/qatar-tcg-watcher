@@ -23,15 +23,20 @@ const currMflSet = new Set();
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9'
 };
 
-async function fetchText(url) {
+async function fetchText(url, label = url) {
   try {
     const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.log(`[HTTP ${res.status}] ${label}`);
+      return null;
+    }
     return await res.text();
-  } catch {
+  } catch (err) {
+    console.log(`[FETCH ERROR] ${label}: ${err.message}`);
     return null;
   }
 }
@@ -67,15 +72,18 @@ async function sendDiscord(store, category, title, id, price, url, note, color) 
 const VM_ENDPOINTS = [
   {
     category: 'POKEMON',
+    label: 'VM Pokemon Category',
     url: 'https://www.virginmegastore.qa/en/selection/general-merchandise/pokemon-merchandise/pokemon-tcg/c/n9992162?q=%3Acreationtime-desc&pageSize=60'
   },
   {
     category: 'POKEMON',
+    label: 'VM Pokemon Search',
     url: 'https://www.virginmegastore.qa/en/search?q=Pokemon+TCG%3Acreationtime-desc&pageSize=60'
   },
   {
     category: 'PS_CONSOLE',
-    url: 'https://www.virginmegastore.qa/en/gaming/playstation-hardware-accessories/playstation-consoles?q=%3Acreationtime-desc&pageSize=40'
+    label: 'VM PS Consoles',
+    url: 'https://www.virginmegastore.qa/en/gaming/playstation-hardware-accessories/playstation-consoles/c/n050102?q=%3Acreationtime-desc&pageSize=40'
   }
 ];
 
@@ -99,10 +107,10 @@ async function checkVirginMegastore() {
   const candidates = new Map();
 
   for (const ep of VM_ENDPOINTS) {
-    const html = await fetchText(ep.url);
+    const html = await fetchText(ep.url, ep.label);
     if (!html) continue;
 
-    const linkRegex = /<a[^>]+href=["']([^"']*\/p\/(\d{6,8})[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const linkRegex = /<a[^>]+href=["']([^"']*\/p\/(\d{5,8})[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
     let m;
     while ((m = linkRegex.exec(html)) !== null) {
       const sku = m[2];
@@ -120,7 +128,7 @@ async function checkVirginMegastore() {
 
   for (const item of candidates.values()) {
     const fullUrl = `https://www.virginmegastore.qa/en/p/${item.sku}`;
-    const pageHtml = await fetchText(fullUrl);
+    const pageHtml = await fetchText(fullUrl, `VM SKU ${item.sku}`);
     if (!pageHtml || !isVmHtmlInStock(pageHtml)) continue;
 
     currVmSet.add(item.sku);
@@ -144,15 +152,23 @@ async function checkVirginMegastore() {
 
 // ================= 2. MAD FOR LIFE =================
 const MFL_ENDPOINTS = [
-  { game: 'POKEMON', url: 'https://madforlife.co/shop?cat=tcg&game=pokemon&sort=newest' },
-  { game: 'ONE_PIECE', url: 'https://madforlife.co/shop?cat=tcg&game=one-piece&sort=newest' }
+  {
+    game: 'POKEMON',
+    label: 'MFL Pokemon',
+    url: 'https://madforlife.co/shop?cat=tcg&game=pokemon&sort=newest'
+  },
+  {
+    game: 'ONE_PIECE',
+    label: 'MFL One Piece',
+    url: 'https://madforlife.co/shop?cat=tcg&game=one-piece&sort=newest'
+  }
 ];
 
 async function checkMadForLife() {
   const firstRun = prevMflSet.size === 0;
 
   for (const ep of MFL_ENDPOINTS) {
-    const html = await fetchText(ep.url);
+    const html = await fetchText(ep.url, ep.label);
     if (!html) continue;
 
     const linkRegex = /<a[^>]+href=["'](\/p\/[^"']+-(\d+))["'][^>]*>([\s\S]*?)<\/a>/gi;
