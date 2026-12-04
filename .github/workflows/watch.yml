@@ -1,0 +1,31 @@
+name: Qatar TCG & PS5 Stock Watcher
+
+on:
+  schedule:
+    - cron: '*/5 * * * *' # Runs every 5 minutes 24/7
+  workflow_dispatch:       # Lets you trigger a manual run anytime from the Actions tab
+
+jobs:
+  check-stock:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore previous stock state
+        uses: actions/cache@v4
+        with:
+          path: state.json
+          key: watcher-state-${{ github.run_id }}
+          restore-keys: |
+            watcher-state-
+
+      - name: Run stock check
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node monitor.mjs
