@@ -8,7 +8,6 @@ if (!WEBHOOK_URL) {
   process.exit(1);
 }
 
-// Load previously alerted in-stock IDs so we don't spam every 5 minutes
 let state = { vmInStock: [], mflInStock: [] };
 try {
   if (fs.existsSync(STATE_FILE)) {
@@ -110,14 +109,20 @@ async function checkVirginMegastore() {
     const html = await fetchText(ep.url, ep.label);
     if (!html) continue;
 
-    const linkRegex = /<a[^>]+href=["']([^"']*\/p\/(\d{5,8})[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    // Match all /p/SKU links, capturing attributes (title/alt) as well as inner text
+    const linkRegex = /<a([^>]+href=["']([^"']*\/p\/(\d{5,8})[^"']*)["'][^>]*)>([\s\S]*?)<\/a>/gi;
     let m;
     while ((m = linkRegex.exec(html)) !== null) {
-      const sku = m[2];
-      const rawTitle = m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const attrs = m[1];
+      const sku = m[3];
+      const titleAttr = (attrs.match(/\btitle=["']([^"']+)["']/i) || [])[1] || '';
+      const altAttr = (m[4].match(/\balt=["']([^"']+)["']/i) || [])[1] || '';
+      const innerText = m[4].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const rawTitle = (titleAttr || innerText || altAttr).trim();
+
       if (rawTitle.length < 6 || !isValidVmItem(ep.category, rawTitle)) continue;
 
-      const snippet = html.slice(Math.max(0, m.index - 400), Math.min(html.length, m.index + 1200));
+      const snippet = html.slice(Math.max(0, m.index - 300), Math.min(html.length, m.index + 1200));
       if (/out\s*of\s*stock/i.test(snippet) || snippet.includes('outOfStock--red')) continue;
 
       const priceMatch = snippet.match(/QAR\s*[\d,.]+/i);
@@ -126,10 +131,18 @@ async function checkVirginMegastore() {
     }
   }
 
+  console.log(`VM candidate SKUs matched: ${candidates.size}`);
+
   for (const item of candidates.values()) {
     const fullUrl = `https://www.virginmegastore.qa/en/p/${item.sku}`;
     const pageHtml = await fetchText(fullUrl, `VM SKU ${item.sku}`);
-    if (!pageHtml || !isVmHtmlInStock(pageHtml)) continue;
+    if (!pageHtml) continue;
+
+    const onlineStock = isVmHtmlInStock(pageHtml);
+    const storeStock = /available\s*in\s*store/i.test(pageHtml);
+    console.log(` -> [${item.sku}] ${item.title} | online=${onlineStock}, store=${storeStock}`);
+
+    if (!onlineStock) continue;
 
     currVmSet.add(item.sku);
     if (!prevVmSet.has(item.sku)) {
@@ -200,7 +213,6 @@ async function checkMadForLife() {
 
       currMflSet.add(productId);
 
-      // Snapshot baseline on first run, then alert on any new drop or restock
       if (!firstRun && !prevMflSet.has(productId)) {
         const isOp = ep.game === 'ONE_PIECE';
         await sendDiscord(
